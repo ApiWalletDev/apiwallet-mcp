@@ -6,6 +6,8 @@
 [![Docs](https://img.shields.io/badge/docs-apiwallet.dev%2Fdocs-informational.svg)](https://apiwallet.dev/docs)
 [![Glama](https://img.shields.io/badge/Glama-connector-6E56CF.svg)](https://glama.ai/mcp/connectors/dev.apiwallet/apiwallet)
 
+Listed on Glama: [connector listing](https://glama.ai/mcp/connectors/dev.apiwallet/apiwallet) · [server listing](https://glama.ai/mcp/servers/ApiWalletDev/apiwallet-mcp)
+
 Hosted remote [Model Context Protocol](https://modelcontextprotocol.io) server for [APIWallet](https://apiwallet.dev): one prepaid wallet and one API key for live search, SEO, scraping, verification, and screenshot APIs.
 
 | | |
@@ -250,9 +252,20 @@ For any client that only launches a local command:
 
 Requires Node.js and `npx`. On Windows, if the header is split on spaces, put the value in `env` and pass `Authorization:${AUTH_HEADER}` as described in the [`mcp-remote` notes](https://www.npmjs.com/package/mcp-remote).
 
+## Listed on Glama
+
+Glama hosts listings for this server so you can inspect it before you connect a client:
+
+- Connector listing: [https://glama.ai/mcp/connectors/dev.apiwallet/apiwallet](https://glama.ai/mcp/connectors/dev.apiwallet/apiwallet)
+- Server listing: [https://glama.ai/mcp/servers/ApiWalletDev/apiwallet-mcp](https://glama.ai/mcp/servers/ApiWalletDev/apiwallet-mcp)
+
+From those pages you can browse the server's tools, check its quality score, and try it online with [MCP Inspector](https://glama.ai/mcp/inspector).
+
 ## Links
 
 - Website: [https://apiwallet.dev](https://apiwallet.dev)
+- Glama connector: [https://glama.ai/mcp/connectors/dev.apiwallet/apiwallet](https://glama.ai/mcp/connectors/dev.apiwallet/apiwallet)
+- Glama server: [https://glama.ai/mcp/servers/ApiWalletDev/apiwallet-mcp](https://glama.ai/mcp/servers/ApiWalletDev/apiwallet-mcp)
 - MCP hub: [https://apiwallet.dev/mcp](https://apiwallet.dev/mcp)
 - REST & MCP docs: [https://apiwallet.dev/docs](https://apiwallet.dev/docs)
 - Claude Desktop: [https://apiwallet.dev/mcp/claude-desktop](https://apiwallet.dev/mcp/claude-desktop)
