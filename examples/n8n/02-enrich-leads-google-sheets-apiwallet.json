@@ -1,0 +1,759 @@
+{
+  "name": "Enrich leads from Google Sheets with verified emails using APIWallet",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Enrich leads from Google Sheets with verified emails\n\n**Who it helps:** sales, agency and founder teams who keep target company domains in Google Sheets and want contact emails worth sending to.\n\n### How it works\n1. **Run lead enrichment** starts the workflow.\n2. **Read leads from Google Sheets** loads the *Leads* tab.\n3. **Select leads that still need enrichment** keeps rows with a domain and an empty `enrichment_status`, cleans the domain and applies `max_leads_per_run`. Rows without a domain are marked `missing_domain`.\n4. **Loop over leads** handles one lead at a time. **Find emails for domain (APIWallet Hunter)** runs a Hunter domain search through APIWallet.\n5. **Pick best contact from Hunter results** prefers a named personal address with the highest confidence.\n6. If an email was found, **Verify email (APIWallet Reoon)** checks it and **Record verification result** stores the status and score.\n7. **Write enrichment back to sheet** updates the same row, then the loop continues.\n8. **Summarise enrichment run** returns counts per status.\n\nFailed API calls are written back as `error_...` so you can re-run them.\n\n### Setup\n- **APIWallet:** get a key (`oa_live_...`) at https://apiwallet.dev under Dashboard → API Keys & MCP. Create a **Header Auth** credential named `APIWallet API key` with Name `Authorization` and Value `Bearer oa_live_...`, then select it in both APIWallet nodes.\n- **Google Sheets:** connect Google Sheets OAuth2 in the three Sheets nodes and replace `YOUR_GOOGLE_SHEET_ID`.\n- **Leads tab** headers: `company`, `domain`, `contact_name`, `contact_position`, `email`, `email_type`, `hunter_confidence`, `verification_status`, `verification_score`, `safe_to_send`, `enrichment_status`, `notes`, `enriched_at`.\n- Test with two or three domains first.\n\n### Customization\n- Change `max_leads_per_run`, `emails_per_domain` or `verification_mode` (`verify_power` or `verify_quick`) in **Lead enrichment settings**.\n- Clear `enrichment_status` to re-enrich a lead.\n- Filter on `safe_to_send` before outreach.\n\nBuilt by Esta Mitchell, maker of APIWallet.",
+        "height": 1240,
+        "width": 540,
+        "color": 1
+      },
+      "id": "410a4c16-2d43-424a-9719-4af385f70a04",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -600,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Load and select leads\nReads the Leads tab and keeps only rows with a domain that have not been enriched yet.",
+        "height": 440,
+        "width": 860,
+        "color": 7
+      },
+      "id": "3629b897-c0af-43b7-81a6-1b7fb28080a6",
+      "name": "Section: load leads",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -20,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Find and verify an email per lead\nOne lead per loop: Hunter domain search, pick the best contact, then Reoon verification. Errors are recorded, not lost.",
+        "height": 700,
+        "width": 1320,
+        "color": 7
+      },
+      "id": "2c0f8abc-f19c-43d5-af16-a6c8c4585ac2",
+      "name": "Section: find and verify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        880,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Write back and summarise\nUpdates the same sheet row, then summarises the run once all leads are processed.",
+        "height": 700,
+        "width": 560,
+        "color": 7
+      },
+      "id": "d2c4bcc7-d422-467b-9298-562d3253efa9",
+      "name": "Section: write back",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2240,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Set up credentials first\nBoth APIWallet nodes need the Header Auth credential **APIWallet API key** (Name: `Authorization`, Value: `Bearer oa_live_...`). Get a key at https://apiwallet.dev.",
+        "height": 200,
+        "width": 460,
+        "color": 3
+      },
+      "id": "50094bca-a643-4ead-8ceb-5b180051d84f",
+      "name": "Warning: credentials",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        520
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "e37acdee-fdbc-4bb2-9f9f-8701dfbe8e93",
+      "name": "Run lead enrichment",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8aa2fc75-1e59-4afe-bdd6-9df58547ecf5",
+              "name": "max_leads_per_run",
+              "value": 25,
+              "type": "number"
+            },
+            {
+              "id": "c827db87-b762-480d-a9ae-c615ad3eab67",
+              "name": "emails_per_domain",
+              "value": 10,
+              "type": "number"
+            },
+            {
+              "id": "ffb20883-d5ca-4e65-bcc8-8a528d85d3fd",
+              "name": "verification_mode",
+              "value": "verify_power",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "18931044-666f-43a0-b9a0-a95251e43b7c",
+      "name": "Lead enrichment settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "81b5d771-7ecb-45d4-989b-d032d24244eb",
+      "name": "Read leads from Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "options": {
+          "handlingExtraData": "ignoreIt"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": []
+        }
+      },
+      "id": "11b872b4-0e0e-4393-984d-87dcb4a6aa98",
+      "name": "Mark rows with missing domain",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1000,
+        340
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "315f3f68-82c3-40f7-bc59-29d3a76ac738",
+              "leftValue": "={{ $json._nothing_to_do }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "3c7cd4b6-3e27-4665-b9b5-ccd4399ce3a7",
+      "name": "Any leads to enrich?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Keep rows that have a domain and have not been enriched yet.\n// Rows without a domain go to the second output so they can be marked in the sheet.\nconst settings = $('Lead enrichment settings').first().json;\nconst maxLeads = Number(settings.max_leads_per_run) || 25;\n\nfunction cleanDomain(value) {\n  let d = String(value ?? '').trim().toLowerCase();\n  if (!d) return '';\n  d = d.replace(/^[a-z]+:\\/\\//, '').replace(/^www\\./, '');\n  d = d.split(/[\\/?#]/)[0].split('@').pop();\n  return d;\n}\n\nconst todo = [];\nconst missing = [];\nfor (const item of $input.all()) {\n  const row = item.json;\n  const status = String(row.enrichment_status ?? '').trim();\n  if (status) continue; // already processed; clear the cell to re-run this lead\n  const domain = cleanDomain(row.domain);\n  if (!domain) {\n    missing.push({ json: { _missing_domain: true, row_number: row.row_number, enrichment_status: 'missing_domain', notes: 'Add a domain such as example.com, then clear this status to retry.', enriched_at: new Date().toISOString() } });\n    continue;\n  }\n  if (todo.length >= maxLeads) break;\n  todo.push({ json: { ...row, domain, _missing_domain: false, _nothing_to_do: false } });\n}\nif (todo.length === 0) {\n  // Nothing to enrich: send a short message to the loop, whose \"done\" output reaches the summary.\n  todo.push({ json: { _missing_domain: false, _nothing_to_do: true, missing_domain_rows: missing.length } });\n}\nreturn [...todo, ...missing];"
+      },
+      "id": "11458b19-1657-4254-8ad6-9c1fafc97b1c",
+      "name": "Select leads that still need enrichment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e02cf0f2-e2fc-488c-b6cd-a5241249a66a",
+              "leftValue": "={{ $json._missing_domain }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "e2b20101-6df7-4901-ad88-380daa5a5db2",
+      "name": "Row has no domain?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        800,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "d761a653-96c4-41c7-b825-db97441fdcbf",
+      "name": "Loop over leads",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        900,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://apiwallet.dev/v1/email/hunter",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ endpoint: 'domain_search', domain: $json.domain, limit: Number($('Lead enrichment settings').first().json.emails_per_domain) || 10 }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "d4cf7008-bd8c-4559-8930-ffbc7c040cb5",
+      "name": "Find emails for domain (APIWallet Hunter)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1280,
+        80
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "APIWallet API key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Pick the best contact from a Hunter domain_search response.\n// APIWallet wraps the provider response as { _meta, data }; the Code node also accepts an unwrapped body.\nconst lead = $('Loop over leads').item.json;\n\nfunction unwrap(body) {\n  if (body && typeof body === 'object' && body._meta && body.data !== undefined) return body.data;\n  return body;\n}\nfunction findEmails(obj) {\n  if (!obj || typeof obj !== 'object') return [];\n  if (Array.isArray(obj.emails)) return obj.emails;\n  if (obj.data && Array.isArray(obj.data.emails)) return obj.data.emails;\n  return [];\n}\n\nconst body = unwrap($input.first().json);\nconst emails = findEmails(body).filter(e => e && (e.value || e.email));\nconst score = e => Number(e.confidence ?? e.score ?? 0) || 0;\nconst isPersonal = e => String(e.type ?? '').toLowerCase() === 'personal';\nconst sorted = [...emails].sort((a, b) => (Number(isPersonal(b)) - Number(isPersonal(a))) || (score(b) - score(a)));\nconst best = sorted[0];\n\nreturn [{ json: {\n  row_number: lead.row_number,\n  domain: lead.domain,\n  email: best ? String(best.value ?? best.email).trim().toLowerCase() : '',\n  contact_name: best ? [best.first_name, best.last_name].filter(Boolean).join(' ') : '',\n  contact_position: best ? String(best.position ?? '') : '',\n  email_type: best ? String(best.type ?? '') : '',\n  hunter_confidence: best ? score(best) : '',\n  emails_found: emails.length,\n} }];"
+      },
+      "id": "f207b5e9-5cc3-4291-8f4c-16719c2ad908",
+      "name": "Pick best contact from Hunter results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9561dac5-1391-452c-9fb0-ab111b1a50cf",
+              "leftValue": "={{ $json.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "113b5ee8-4f07-45a2-8ff6-f3911f696eea",
+      "name": "Email found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1720,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://apiwallet.dev/v1/email/reoon",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ endpoint: $('Lead enrichment settings').first().json.verification_mode === 'verify_quick' ? 'verify_quick' : 'verify_power', email: $json.email }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "f45734c4-60a5-4a4b-8d84-b0da3844d35c",
+      "name": "Verify email (APIWallet Reoon)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1940,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "APIWallet API key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Record the Reoon verification result for the chosen email.\nconst picked = $('Pick best contact from Hunter results').item.json;\n\nfunction unwrap(body) {\n  if (body && typeof body === 'object' && body._meta && body.data !== undefined) return body.data;\n  return body;\n}\nconst raw = unwrap($input.first().json) || {};\nconst r = raw.data && typeof raw.data === 'object' && raw.status === undefined ? raw.data : raw;\nconst status = String(r.status ?? 'unknown').toLowerCase();\nconst score = r.overall_score ?? r.score ?? '';\n\nreturn [{ json: {\n  row_number: picked.row_number,\n  contact_name: picked.contact_name,\n  contact_position: picked.contact_position,\n  email: picked.email,\n  email_type: picked.email_type,\n  hunter_confidence: picked.hunter_confidence,\n  verification_status: status,\n  verification_score: score,\n  safe_to_send: status === 'safe',\n  enrichment_status: 'enriched',\n  notes: picked.emails_found > 1 ? (picked.emails_found + ' emails found for this domain; best match kept') : '',\n  enriched_at: new Date().toISOString(),\n} }];"
+      },
+      "id": "22f7d739-4785-4381-99a4-78651cf1410c",
+      "name": "Record verification result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Hunter returned no email addresses for this domain.\nconst picked = $input.first().json;\nreturn [{ json: {\n  row_number: picked.row_number,\n  email: '',\n  enrichment_status: 'no_email_found',\n  safe_to_send: false,\n  notes: 'Hunter domain search returned no addresses for ' + picked.domain,\n  enriched_at: new Date().toISOString(),\n} }];"
+      },
+      "id": "b16d9326-2907-4b94-975f-4bcd9fa2dc34",
+      "name": "Mark lead with no email found",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1940,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Hunter domain search failed. Record the error on the lead and carry on with the next one.\nconst lead = $('Loop over leads').item.json;\nconst e = $input.first().json.error ?? $input.first().json;\nconst message = typeof e === 'string' ? e : (e.message || e.description || JSON.stringify(e));\nconst text = String(message).slice(0, 300);\nlet status = 'error_api_call';\nif (/\\b401\\b/.test(text)) status = 'error_invalid_api_key';\nelse if (/\\b402\\b/.test(text)) status = 'error_wallet_balance';\nelse if (/\\b403\\b/.test(text)) status = 'error_key_not_permitted';\nelse if (/\\b429\\b/.test(text)) status = 'error_daily_spend_cap';\nreturn [{ json: {\n  row_number: lead.row_number,\n  enrichment_status: status,\n  notes: 'Hunter domain search: ' + text,\n  enriched_at: new Date().toISOString(),\n} }];"
+      },
+      "id": "410b8e16-6a88-486d-b825-58ef8b26eed3",
+      "name": "Record Hunter error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Reoon verification failed. Record the error on the lead and carry on with the next one.\nconst lead = $('Loop over leads').item.json;\nconst e = $input.first().json.error ?? $input.first().json;\nconst message = typeof e === 'string' ? e : (e.message || e.description || JSON.stringify(e));\nconst text = String(message).slice(0, 300);\nlet status = 'error_api_call';\nif (/\\b401\\b/.test(text)) status = 'error_invalid_api_key';\nelse if (/\\b402\\b/.test(text)) status = 'error_wallet_balance';\nelse if (/\\b403\\b/.test(text)) status = 'error_key_not_permitted';\nelse if (/\\b429\\b/.test(text)) status = 'error_daily_spend_cap';\nreturn [{ json: {\n  row_number: lead.row_number,\n  enrichment_status: status,\n  notes: 'Reoon verification: ' + text,\n  enriched_at: new Date().toISOString(),\n} }];"
+      },
+      "id": "2f1735b1-39ed-4ca8-96a5-6ebe648a57c6",
+      "name": "Record Reoon error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "options": {
+          "handlingExtraData": "ignoreIt"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": []
+        }
+      },
+      "id": "1afcd9ba-830a-4012-b89d-3f2df8fbf9e1",
+      "name": "Write enrichment back to sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2380,
+        80
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Count results by enrichment_status for the whole run.\nconst rows = $input.all().map(i => i.json);\nif (rows.length === 1 && rows[0]._nothing_to_do) {\n  const m = rows[0].missing_domain_rows || 0;\n  return [{ json: { leads_processed: 0, message: m ? 'No new leads to enrich. ' + m + ' row(s) had no domain.' : 'No new leads to enrich. Add domains, or clear enrichment_status to re-run a lead.' } }];\n}\nconst counts = {};\nfor (const r of rows) {\n  const s = String(r.enrichment_status ?? 'unknown');\n  counts[s] = (counts[s] || 0) + 1;\n}\nreturn [{ json: { leads_processed: rows.length, safe_to_send: rows.filter(r => r.safe_to_send === true || r.safe_to_send === 'true').length, by_status: counts } }];"
+      },
+      "id": "55bfc36c-b85e-4f4b-80c4-292f41f02752",
+      "name": "Summarise enrichment run",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        -140
+      ]
+    }
+  ],
+  "connections": {
+    "Run lead enrichment": {
+      "main": [
+        [
+          {
+            "node": "Lead enrichment settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead enrichment settings": {
+      "main": [
+        [
+          {
+            "node": "Read leads from Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read leads from Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Select leads that still need enrichment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select leads that still need enrichment": {
+      "main": [
+        [
+          {
+            "node": "Row has no domain?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row has no domain?": {
+      "main": [
+        [
+          {
+            "node": "Mark rows with missing domain",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop over leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop over leads": {
+      "main": [
+        [
+          {
+            "node": "Summarise enrichment run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Any leads to enrich?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any leads to enrich?": {
+      "main": [
+        [
+          {
+            "node": "Loop over leads",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find emails for domain (APIWallet Hunter)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find emails for domain (APIWallet Hunter)": {
+      "main": [
+        [
+          {
+            "node": "Pick best contact from Hunter results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Hunter error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick best contact from Hunter results": {
+      "main": [
+        [
+          {
+            "node": "Email found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email found?": {
+      "main": [
+        [
+          {
+            "node": "Verify email (APIWallet Reoon)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark lead with no email found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify email (APIWallet Reoon)": {
+      "main": [
+        [
+          {
+            "node": "Record verification result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Reoon error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record verification result": {
+      "main": [
+        [
+          {
+            "node": "Write enrichment back to sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark lead with no email found": {
+      "main": [
+        [
+          {
+            "node": "Write enrichment back to sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Hunter error": {
+      "main": [
+        [
+          {
+            "node": "Write enrichment back to sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Reoon error": {
+      "main": [
+        [
+          {
+            "node": "Write enrichment back to sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write enrichment back to sheet": {
+      "main": [
+        [
+          {
+            "node": "Loop over leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

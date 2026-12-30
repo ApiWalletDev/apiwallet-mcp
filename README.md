@@ -229,6 +229,8 @@ Project `.mcp.json` needs `"type": "http"`:
 3. Set **MCP Endpoint URL** to `https://apiwallet.dev/mcp`.
 4. Set **Authentication** to **Bearer Auth** and store the raw key `oa_live_...` with no `Bearer ` prefix. n8n adds the prefix.
 
+Importable workflow templates, including a company-research agent, Google Sheets lead enrichment, and a rank tracker, are in [examples/n8n](examples/n8n/).
+
 ### stdio fallback (`mcp-remote`)
 
 For any client that only launches a local command:

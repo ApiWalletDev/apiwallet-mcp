@@ -194,6 +194,8 @@ Header Auth also works: name `Authorization`, value `Bearer oa_live_YOUR_API_KEY
 
 REST calls from an n8n **HTTP Request** node remain available at `https://apiwallet.dev/v1/...` with the same key. See [apiwallet.dev/docs](https://apiwallet.dev/docs).
 
+Ready-to-import workflows are in [examples/n8n](../examples/n8n/).
+
 ## stdio fallback (`mcp-remote`)
 
 Use this for any client that only supports stdio:
