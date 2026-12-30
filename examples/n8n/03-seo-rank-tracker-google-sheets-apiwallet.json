@@ -1,0 +1,685 @@
+{
+  "name": "Track Google rankings in Google Sheets and send change alerts using APIWallet",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Track Google rankings for a keyword list and alert on changes\n\n**Who it helps:** freelancers, agencies and site owners tracking Google rankings who want alerts on meaningful moves.\n\n### How it works\n1. **Run rank check manually** or **Check rankings on schedule** (daily at 07:00) starts the workflow.\n2. **Read keywords from Google Sheets** loads the *Keywords* tab; **Prepare keywords to check** keeps valid rows.\n3. **Loop over keywords** checks one keyword at a time with **Get Google SERP (APIWallet DataForSEO)**.\n4. **Find target domain position** finds the target domain in the organic results (subdomains count) and compares it with `last_position`.\n5. **Update keyword row in sheet** stores the new and previous position, the change and the ranking URL. **Append result to rank history** logs it in *History*.\n6. **Build ranking change alert** collects moves of at least `alert_threshold` places, entries, drop-outs and failed checks.\n7. If there is anything to report, **Send ranking change alert (Gmail)** emails one summary.\n\n### Setup\n- **APIWallet:** get a key (`oa_live_...`) at https://apiwallet.dev under Dashboard → API Keys & MCP. Create a **Header Auth** credential named `APIWallet API key` with Name `Authorization` and Value `Bearer oa_live_...`, then select it in the DataForSEO node.\n- **Google Sheets:** connect Google Sheets OAuth2 in the Sheets nodes and replace `YOUR_GOOGLE_SHEET_ID`.\n- **Keywords tab** headers: `keyword`, `target_domain`, `location_code`, `language_code`, `device`, `last_position`, `previous_position`, `change`, `ranking_url`, `last_checked`, `status`.\n- **History tab** headers: `checked_at`, `keyword`, `target_domain`, `position`, `ranking_url`, `location_code`, `device`, `status`.\n- **Gmail:** connect Gmail and replace `alerts@example.com`.\n- The first run records a baseline and sends no change alerts.\n\n### Customization\n- Change the schedule, `results_depth` (10 to 100), `alert_threshold` or default location (2826 = UK) in **Rank tracker settings**.\n- Swap Gmail for Slack if you prefer.\n\nBuilt by Esta Mitchell, maker of APIWallet.",
+        "height": 1380,
+        "width": 580,
+        "color": 1
+      },
+      "id": "0ceafb32-5c1e-4a30-9b7f-e475f517baf4",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        -520
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Start and load keywords\nManual or scheduled start, then read the Keywords tab and keep valid rows.",
+        "height": 520,
+        "width": 1080,
+        "color": 7
+      },
+      "id": "efecaec4-27fa-4815-8752-de3e3db650bf",
+      "name": "Section: start and load",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -20,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Check each keyword\nOne keyword per loop: live Google SERP through APIWallet, find the target domain, update the sheet and log history.",
+        "height": 760,
+        "width": 1760,
+        "color": 7
+      },
+      "id": "25f61d85-558d-4a5e-b4d8-37d9c00aeff1",
+      "name": "Section: check each keyword",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Alert on changes\nAfter the last keyword, build one summary of meaningful changes and email it.",
+        "height": 760,
+        "width": 700,
+        "color": 7
+      },
+      "id": "ef6c0bb4-b1df-4892-b8ab-473252b73860",
+      "name": "Section: alert",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2900,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Change the recipient\nReplace `alerts@example.com` with your own address and connect Gmail before activating the schedule.",
+        "height": 180,
+        "width": 420,
+        "color": 3
+      },
+      "id": "a36bc706-45b6-465a-b703-c69ca37de601",
+      "name": "Warning: alert recipient",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3120,
+        560
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "0ae90503-2ae3-4593-94fc-11906a243d45",
+      "name": "Run rank check manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 7,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "c37ff85d-cd69-426b-8e42-9ad8f32217a6",
+      "name": "Check rankings on schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e93aa55e-c351-41e6-b640-b4337f40c93c",
+              "name": "default_location_code",
+              "value": 2826,
+              "type": "number"
+            },
+            {
+              "id": "18fabca5-a198-43ac-8b97-1acebca575d9",
+              "name": "default_language_code",
+              "value": "en",
+              "type": "string"
+            },
+            {
+              "id": "0fcc1e5a-cdca-4a90-b426-c15b95f1ea51",
+              "name": "default_device",
+              "value": "desktop",
+              "type": "string"
+            },
+            {
+              "id": "085bbbad-ece8-4b69-a58b-f7c8d381050a",
+              "name": "results_depth",
+              "value": 100,
+              "type": "number"
+            },
+            {
+              "id": "5102be39-30da-4767-93b9-9c4bc21364e2",
+              "name": "alert_threshold",
+              "value": 3,
+              "type": "number"
+            },
+            {
+              "id": "c2965051-d954-4e32-b364-892068fecb45",
+              "name": "max_keywords_per_run",
+              "value": 50,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "aea85448-1922-455f-8f08-2834ca930b52",
+      "name": "Rank tracker settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        220,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Keywords",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "4a15676a-73e1-46d5-a981-ce314ed1d3f9",
+      "name": "Read keywords from Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        440,
+        40
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Keep rows with a keyword and target domain, clean domains and apply defaults.\nconst s = $('Rank tracker settings').first().json;\nconst maxKw = Number(s.max_keywords_per_run) || 50;\n\nfunction cleanDomain(value) {\n  let d = String(value ?? '').trim().toLowerCase();\n  if (!d) return '';\n  d = d.replace(/^[a-z]+:\\/\\//, '').replace(/^www\\./, '');\n  return d.split(/[\\/?#]/)[0];\n}\n\nconst out = [];\nfor (const item of $input.all()) {\n  const row = item.json;\n  const keyword = String(row.keyword ?? '').trim();\n  const target = cleanDomain(row.target_domain);\n  if (!keyword || !target) continue;\n  const device = String(row.device ?? '').trim().toLowerCase();\n  out.push({ json: {\n    row_number: row.row_number,\n    keyword,\n    target_domain: target,\n    location_code: Number(row.location_code) || Number(s.default_location_code) || 2826,\n    language_code: String(row.language_code ?? '').trim() || String(s.default_language_code || 'en'),\n    device: device === 'mobile' ? 'mobile' : (device === 'desktop' ? 'desktop' : (String(s.default_device) === 'mobile' ? 'mobile' : 'desktop')),\n    last_position: row.last_position ?? '',\n    last_checked: row.last_checked ?? '',\n    _nothing_to_do: false,\n  } });\n  if (out.length >= maxKw) break;\n}\nif (out.length === 0) out.push({ json: { _nothing_to_do: true } });\nreturn out;"
+      },
+      "id": "85f45df9-6259-4654-86d2-c7b9c275fbb1",
+      "name": "Prepare keywords to check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "5ea82151-b3d4-4408-a2de-f150dc112f79",
+      "name": "Loop over keywords",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        880,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9cca5ff3-fa02-46a8-ba95-a98bde712b54",
+              "leftValue": "={{ $json._nothing_to_do }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "5ea547e5-15cb-4298-b403-49e23430c07f",
+      "name": "Any keywords to check?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1100,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://apiwallet.dev/v1/seo/dataforseo",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ keyword: $json.keyword, location_code: $json.location_code, language_code: $json.language_code, device: $json.device, depth: Math.min(100, Math.max(10, Number($('Rank tracker settings').first().json.results_depth) || 100)) }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "3951326c-2af9-430b-982b-0b74f4b9f9da",
+      "name": "Get Google SERP (APIWallet DataForSEO)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1320,
+        120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "APIWallet API key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Find the target domain in the organic results and compare with the previous position.\n// APIWallet wraps the provider response as { _meta, data }; an unwrapped DataForSEO body is also accepted.\nconst kw = $('Loop over keywords').item.json;\nconst depth = Math.min(100, Math.max(10, Number($('Rank tracker settings').first().json.results_depth) || 100));\nconst threshold = Number($('Rank tracker settings').first().json.alert_threshold) || 3;\n\nfunction unwrap(body) {\n  if (body && typeof body === 'object' && body._meta && body.data !== undefined) return body.data;\n  return body;\n}\nfunction hostOf(item) {\n  let d = String(item.domain ?? '').toLowerCase();\n  if (!d && item.url) {\n    try { d = new URL(item.url).hostname.toLowerCase(); } catch (e) { d = ''; }\n  }\n  return d.replace(/^www\\./, '');\n}\n\nconst body = unwrap($input.first().json) || {};\nconst task = Array.isArray(body.tasks) ? body.tasks[0] : undefined;\nconst checkedAt = new Date().toISOString();\nconst base = {\n  row_number: kw.row_number,\n  keyword: kw.keyword,\n  target_domain: kw.target_domain,\n  location_code: kw.location_code,\n  device: kw.device,\n  checked_at: checkedAt,\n  last_checked: checkedAt,\n};\n\nif (!task || !Array.isArray(task.result) || !task.result[0]) {\n  const msg = task ? (task.status_message || 'No result returned') : (body.status_message || 'Unexpected response format');\n  // Leave last_position and last_checked untouched so a failed check does not reset the baseline.\n  const { last_checked, ...keep } = base;\n  return [{ json: { ...keep, status: 'error_serp', notes: String(msg).slice(0, 300), alert: 'check_failed' } }];\n}\n\nconst items = Array.isArray(task.result[0].items) ? task.result[0].items : [];\nconst organic = items.filter(i => i && i.type === 'organic');\nconst target = kw.target_domain;\nconst hit = organic.find(i => {\n  const h = hostOf(i);\n  return h === target || h.endsWith('.' + target);\n});\nconst position = hit ? Number(hit.rank_group ?? hit.rank_absolute) : null;\n\nconst hadPreviousCheck = String(kw.last_checked ?? '').trim() !== '';\nconst prevRaw = String(kw.last_position ?? '').trim();\nconst prev = prevRaw !== '' && !Number.isNaN(Number(prevRaw)) ? Number(prevRaw) : null;\n\nlet change = '';\nlet alert = '';\nif (!hadPreviousCheck) {\n  change = 'baseline';\n} else if (prev === null && position === null) {\n  change = 'still not in top ' + depth;\n} else if (prev === null && position !== null) {\n  change = 'entered top ' + depth;\n  alert = 'entered';\n} else if (prev !== null && position === null) {\n  change = 'dropped out of top ' + depth;\n  alert = 'dropped_out';\n} else {\n  const diff = prev - position; // positive = moved up\n  change = diff === 0 ? 'no change' : (diff > 0 ? 'up ' + diff : 'down ' + Math.abs(diff));\n  if (Math.abs(diff) >= threshold) alert = diff > 0 ? 'improved' : 'declined';\n}\n\nreturn [{ json: {\n  ...base,\n  previous_position: hadPreviousCheck ? (prev ?? 'not in top ' + depth) : '',\n  position: position ?? 'not in top ' + depth,\n  ranking_url: hit ? String(hit.url ?? '') : '',\n  change,\n  status: position === null ? 'not_ranking' : 'ranking',\n  alert,\n} }];"
+      },
+      "id": "5e573ab2-4505-41a4-ba9a-e02f1ddf3eb6",
+      "name": "Find target domain position",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// The SERP request failed. Record it and carry on with the next keyword.\nconst kw = $('Loop over keywords').item.json;\nconst e = $input.first().json.error ?? $input.first().json;\nconst message = typeof e === 'string' ? e : (e.message || e.description || JSON.stringify(e));\nconst checkedAt = new Date().toISOString();\nreturn [{ json: {\n  row_number: kw.row_number,\n  keyword: kw.keyword,\n  target_domain: kw.target_domain,\n  location_code: kw.location_code,\n  device: kw.device,\n  checked_at: checkedAt,\n  status: 'error_serp',\n  notes: String(message).slice(0, 300),\n  alert: 'check_failed',\n} }];"
+      },
+      "id": "1b41c339-7354-48c9-91b0-de4423e5b5c0",
+      "name": "Record SERP error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Keywords",
+          "mode": "name"
+        },
+        "options": {
+          "handlingExtraData": "ignoreIt"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": []
+        }
+      },
+      "id": "a8b00a6c-84e3-48e2-83b4-dd8aed084d00",
+      "name": "Update keyword row in sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1780,
+        120
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "History",
+          "mode": "name"
+        },
+        "options": {
+          "handlingExtraData": "ignoreIt"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "id": "fdde2eb4-b4ab-4baa-a1df-ed8c57918086",
+      "name": "Append result to rank history",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2000,
+        120
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Build one alert summary from all checked keywords.\nconst rows = $input.all().map(i => i.json).filter(r => !r._nothing_to_do);\nconst threshold = Number($('Rank tracker settings').first().json.alert_threshold) || 3;\nconst flagged = rows.filter(r => r.alert);\nconst label = {\n  improved: 'Improved',\n  declined: 'Declined',\n  entered: 'Entered results',\n  dropped_out: 'Dropped out',\n  check_failed: 'Check failed',\n};\nconst lines = flagged.map(r => {\n  const pos = r.position === undefined || r.position === '' ? '-' : r.position;\n  const prev = r.previous_position === undefined || r.previous_position === '' ? '-' : r.previous_position;\n  const extra = r.alert === 'check_failed' ? ' (' + (r.notes || 'error') + ')' : '';\n  return '- [' + (label[r.alert] || r.alert) + '] \"' + r.keyword + '\" (' + r.target_domain + ', ' + r.device + '): ' + prev + ' -> ' + pos + extra;\n});\nconst subject = 'Rank tracker: ' + flagged.length + ' change(s) across ' + rows.length + ' keyword(s)';\nconst text = [\n  'Ranking changes of ' + threshold + ' or more places, plus entries, drop-outs and failed checks:',\n  '',\n  ...lines,\n  '',\n  'Keywords checked: ' + rows.length,\n  'Full history is in the History tab of your rank tracker sheet.',\n].join('\\n');\nreturn [{ json: { has_alerts: flagged.length > 0, alert_count: flagged.length, keywords_checked: rows.length, subject, text } }];"
+      },
+      "id": "934aa690-270c-4856-b743-f889cbea5c8a",
+      "name": "Build ranking change alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7e3822a8-8b42-49a7-bb4d-7d744b6017b0",
+              "leftValue": "={{ $json.has_alerts }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "349b1e45-f29c-432f-abac-e4d66f737a66",
+      "name": "Any ranking changes to report?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1340,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "alerts@example.com",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "6e725e24-2a0e-4255-99b1-bba0f531ba07",
+      "name": "Send ranking change alert (Gmail)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        -200
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "082e8368-95ce-42a2-bfcb-32d89fee98f7",
+      "name": "No alert needed",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        -20
+      ]
+    }
+  ],
+  "connections": {
+    "Run rank check manually": {
+      "main": [
+        [
+          {
+            "node": "Rank tracker settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check rankings on schedule": {
+      "main": [
+        [
+          {
+            "node": "Rank tracker settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rank tracker settings": {
+      "main": [
+        [
+          {
+            "node": "Read keywords from Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read keywords from Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Prepare keywords to check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare keywords to check": {
+      "main": [
+        [
+          {
+            "node": "Loop over keywords",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop over keywords": {
+      "main": [
+        [
+          {
+            "node": "Build ranking change alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Any keywords to check?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any keywords to check?": {
+      "main": [
+        [
+          {
+            "node": "Loop over keywords",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Google SERP (APIWallet DataForSEO)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Google SERP (APIWallet DataForSEO)": {
+      "main": [
+        [
+          {
+            "node": "Find target domain position",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record SERP error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find target domain position": {
+      "main": [
+        [
+          {
+            "node": "Update keyword row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record SERP error": {
+      "main": [
+        [
+          {
+            "node": "Append result to rank history",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update keyword row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Append result to rank history",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append result to rank history": {
+      "main": [
+        [
+          {
+            "node": "Loop over keywords",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build ranking change alert": {
+      "main": [
+        [
+          {
+            "node": "Any ranking changes to report?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any ranking changes to report?": {
+      "main": [
+        [
+          {
+            "node": "Send ranking change alert (Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No alert needed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
