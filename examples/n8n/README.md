@@ -18,6 +18,8 @@ Importable n8n workflows that call APIWallet with one API key. Each JSON file is
 
 These workflows were imported into n8n 2.50. Their Code nodes were checked against sample responses. Run each one with your own credentials before relying on it.
 
+All three templates' APIWallet calls were live-tested on 30 Dec 2026.
+
 ## Shared APIWallet credential
 
 Every APIWallet node expects an n8n **Header Auth** credential named `APIWallet API key`:
